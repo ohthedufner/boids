@@ -3,11 +3,11 @@
 **Three simple rules per bird. Nobody programs the flock.**
 
 <p align="center">
-  <a href="https://dufner.dev/boids/"><img src="docs/media/flock.gif" alt="Hundreds of boids flocking across a dark screen, coloured by how crowded each bird feels" width="600"></a>
+  <a href="https://ohthedufner.github.io/boids/"><img src="docs/media/flock.gif" alt="Hundreds of boids flocking across a dark screen, coloured by how crowded each bird feels" width="600"></a>
 </p>
 
 <p align="center">
-  <b><a href="https://dufner.dev/boids/">🐦 Fly it now at dufner.dev/boids</a></b><br>
+  <b><a href="https://ohthedufner.github.io/boids/">🐦 Fly it now</a></b><br>
   <sub>Nothing to install, no account, works on phones. Add it to your home screen and it flies offline too.</sub>
 </p>
 
@@ -35,16 +35,14 @@ control to its source, and says plainly which ones are ours.
 
 ## Install it
 
-boids is a Progressive Web App. Open [dufner.dev/boids](https://dufner.dev/boids/)
+boids is a Progressive Web App. Open [the app](https://ohthedufner.github.io/boids/)
 and choose **Install** (Chrome, Edge) or **Share → Add to Home Screen**
 (Safari). It launches full screen and keeps working with no connection.
-
-Also flying at [ohthedufner.github.io/boids](https://ohthedufner.github.io/boids/).
 
 ## The lab
 
 Behind the friendly face is a full scientific instrument at
-[`/lab`](https://dufner.dev/boids/lab/): a flock you can pause, rewind,
+[`/lab`](https://ohthedufner.github.io/boids/lab/): a flock you can pause, rewind,
 branch and measure, driven from a separate control page.
 
 | Screen | Page | What it becomes |
