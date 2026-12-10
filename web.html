@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>boids — emergent flocking</title>
+<meta name="description" content="An interactive flocking simulation. Three simple rules, one emergent flock.">
+<meta property="og:title" content="boids — emergent flocking">
+<meta property="og:description" content="Three rules per bird. Nobody programs the flock. Drag the sliders and watch it change.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2312100E'/><path d='M23 16 L11 22 L13.5 16 L11 10 Z' fill='%23E08A4C'/></svg>">
+<style>
+:root{
+  --bg:#12100E; --panel:rgba(28,25,22,.82); --line:rgba(255,255,255,.13);
+  --fg:#EDE6DA; --dim:#9C9184; --accent:#E08A4C;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overscroll-behavior:none}
+body{
+  background:var(--bg); color:var(--fg);
+  font:14px/1.45 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased; overflow:hidden;
+}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+
+/* 352px is not a taste decision: five preset buttons need ~316px of inner
+   width to sit on one line, and the help dots need room beside each label
+   without crowding the readout. Phones never see it — the media query below
+   hands the panel the full width anyway. */
+#ui{
+  position:fixed; top:14px; left:14px; z-index:5;
+  width:352px; max-width:calc(100vw - 28px);
+  max-height:calc(100vh - 28px); max-height:calc(100dvh - 28px);
+  background:var(--panel); border:1px solid var(--line); border-radius:14px;
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  display:flex; flex-direction:column; overflow:hidden;
+  transition:transform .22s ease, opacity .22s ease;
+}
+#ui.hid{transform:translateX(calc(-100% - 16px));opacity:0;pointer-events:none}
+#hd{display:flex;align-items:center;padding:9px 11px 8px;border-bottom:1px solid var(--line);flex:0 0 auto}
+#hd h1{font-size:15px;margin:0 auto 0 0;font-weight:600;letter-spacing:.2px}
+#hd button#hide{padding:2px 5px;font-size:15px;line-height:1;background:none;border:none;color:var(--dim)}
+#hd button#hide:hover{color:var(--fg);background:none}
+#bd{padding:11px 13px 13px;overflow-y:auto;flex:1 1 auto;-webkit-overflow-scrolling:touch}
+
+.row{margin-bottom:11px}
+.lbl{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);margin-bottom:4px;letter-spacing:.2px}
+.lbl b{margin-left:auto;color:var(--fg);font-weight:500}
+
+/* the help dot: one per slider, and only one open at a time — the reader
+   works down the list, so the panel should never flood with seven answers
+   to a question they asked once */
+.q{
+  flex:0 0 auto;width:15px;height:15px;padding:0;border-radius:50%;
+  font-size:10px;line-height:1;background:rgba(255,255,255,.07);
+  border:1px solid var(--line);color:var(--dim);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+}
+.q:hover{color:var(--fg);background:rgba(255,255,255,.14)}
+.q[aria-expanded="true"]{background:var(--accent);border-color:var(--accent);color:#1A1207}
+.help{
+  margin:7px 0 0;font-size:10.5px;line-height:1.5;color:var(--dim);
+  border-left:2px solid var(--accent);padding:1px 0 1px 8px;
+}
+
+input[type=range]{
+  -webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;margin:0;display:block;cursor:pointer
+}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:rgba(255,255,255,.16);border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--accent);margin-top:-6px;border:none}
+input[type=range]::-moz-range-track{height:3px;background:rgba(255,255,255,.16);border-radius:2px}
+input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--accent);border:none}
+input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+
+.btns{display:flex;flex-wrap:nowrap;justify-content:center;gap:6px;margin:2px 0 12px}
+button{
+  font:inherit;font-size:11.5px;padding:5px 9px;border-radius:7px;cursor:pointer;
+  background:rgba(255,255,255,.06);color:var(--fg);border:1px solid var(--line);
+  white-space:nowrap;
+}
+button:hover{background:rgba(255,255,255,.11)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.on{background:var(--accent);border-color:var(--accent);color:#1A1207;font-weight:500}
+
+/* speed and the transport are the same idea — how fast time runs for the
+   flock, and stopping it — so they sit together at the bottom of the list */
+#transport{margin:9px 0 0}
+
+/* the link, named and shown. The old button copied silently and nobody
+   worked out that the settings were in it. */
+#link{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+#link p{margin:0 0 5px;font-size:11px;color:var(--dim)}
+#link .lr{display:flex;gap:6px}
+#url{
+  flex:1 1 auto;min-width:0;font:inherit;font-size:10.5px;padding:5px 7px;border-radius:7px;
+  background:rgba(0,0,0,.28);border:1px solid var(--line);color:var(--fg);
+}
+#url:focus{outline:none;border-color:var(--accent)}
+
+#ft{flex:0 0 auto;border-top:1px solid var(--line);padding:9px 12px 9px;text-align:center}
+#more{display:inline-block;font-size:11px;color:var(--accent);text-decoration:none;margin-bottom:7px}
+#more:hover{text-decoration:underline}
+.ver{font-size:10.5px;color:var(--dim);letter-spacing:.2px}
+#b-lic{
+  display:block;width:100%;padding:5px 0 1px;background:none;border:none;
+  color:var(--dim);font-size:10.5px;letter-spacing:.2px;
+}
+#b-lic:hover{background:none;color:var(--fg)}
+
+#tog{
+  position:fixed;top:14px;left:14px;z-index:6;width:36px;height:36px;padding:0;
+  border-radius:10px;display:none;align-items:center;justify-content:center;
+  background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:16px
+}
+#ui.hid + #tog{display:flex}
+
+/* ---- the splash ---------------------------------------------------------
+   The word arrives from a distance inside its own glow, and the glow's
+   footprint is an invisible border the flock refuses to cross. Ported from
+   the TV splash; what differs is the birds, which here wear the full
+   neighbour-count ramp instead of the two-tone lerp the TV settles for. */
+#splash{position:fixed;inset:0;z-index:30;background:var(--bg);transition:opacity .8s ease;cursor:pointer}
+#splash.gone{opacity:0;pointer-events:none}
+#scv{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* the word itself: font and weight live here (the launcher icon uses a
+   bolder cut — see tv_app/art/brand.html). will-change keeps the glowing
+   text on its own GPU layer so the approach scales smoothly instead of
+   re-rasterizing the shadows every frame. clamp() is the web's concession:
+   the TV knows its screen, a browser does not. */
+#slogo{
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-58%) scale(.08);
+  font:300 clamp(60px,14vw,230px)/1 "Segoe UI Light","Segoe UI",Roboto,ui-sans-serif,sans-serif;
+  letter-spacing:.07em;color:#F3EBDD;opacity:0;user-select:none;white-space:nowrap;
+  will-change:transform,opacity;
+  text-shadow:0 0 .09em rgba(237,230,218,.55), 0 0 .25em rgba(224,138,76,.6),
+              0 0 .6em rgba(224,138,76,.4), 0 0 1.1em rgba(224,138,76,.22);
+}
+#sprompt{
+  position:absolute;left:0;right:0;top:70%;text-align:center;padding:0 18px;
+  font-size:clamp(11px,1.9vw,21px);letter-spacing:.34em;color:var(--dim);
+  opacity:0;transition:opacity 1.4s ease;user-select:none;
+}
+#sprompt.show{opacity:1;animation:spulse 2.8s ease-in-out infinite}
+@keyframes spulse{50%{opacity:.4}}
+/* second row: how the menu is reached here — no remote, a corner button. More
+   text for the flock to fly through, which is the point (the word above is
+   the only thing they avoid). */
+#sprompt b{
+  display:block;font-weight:400;font-size:.72em;letter-spacing:.26em;
+  color:var(--dim);opacity:.75;margin-top:1.1em;
+}
+
+/* the license dialog */
+#lic{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.62);padding:20px;
+  display:flex;align-items:center;justify-content:center}
+#lic.hid{display:none}
+#licBox{width:560px;max-width:100%;max-height:86vh;overflow-y:auto;
+  background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:20px 22px 18px}
+#licBox h2{font-size:16px;margin:0 0 3px;font-weight:600}
+#licBox .cr{font-size:13px;color:var(--fg);margin:0 0 11px}
+#licBox p{font-size:11.5px;line-height:1.55;color:var(--dim);margin:0 0 9px}
+#licOk{display:block;margin:15px auto 0;font-size:13px;padding:7px 38px;
+  border-radius:9px;background:var(--accent);border:1px solid var(--accent);
+  color:#1A1207;font-weight:500}
+#licOk:hover{background:var(--accent)}
+
+@media (max-width:640px){
+  #ui{top:auto;bottom:10px;left:10px;right:10px;width:auto;max-height:56vh;max-height:56dvh}
+  #ui.hid{transform:translateY(calc(100% + 16px))}
+  #tog{top:auto;bottom:10px;left:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  #ui{transition:none}
+  #splash{transition:none}
+  #sprompt.show{animation:none}
+}
+</style>
+</head>
+<body>
+
+<canvas id="cv"></canvas>
+
+<div id="splash" aria-label="boids">
+  <canvas id="scv" aria-hidden="true"></canvas>
+  <div id="slogo">boids</div>
+  <div id="sprompt">click anywhere to begin<b>× closes the panel · ☰ opens it again</b></div>
+</div>
+
+<div id="ui">
+  <div id="hd">
+    <h1>boids</h1>
+    <button id="hide" title="Close panel" aria-label="Close panel">×</button>
+  </div>
+  <div id="bd">
+
+    <div class="btns" id="presets">
+      <button data-p="flock" class="on">Flock</button>
+      <button data-p="swarm">Swarm</button>
+      <button data-p="school">School</button>
+      <button data-p="gnats">Gnats</button>
+      <button data-p="crystal">Crystal</button>
+    </div>
+
+    <div class="row" data-k="sep">
+      <div class="lbl"><span>Separation</span><button class="q" aria-expanded="false" aria-label="What is Separation?">?</button><b id="v-sep"></b></div>
+      <input type="range" id="s-sep" min="0" max="3" step="0.05" value="1.6" aria-label="Separation">
+      <p class="help" hidden>How much they want to spread out: steer away from the birds it can see crowding too close.</p>
+    </div>
+
+    <div class="row" data-k="ali">
+      <div class="lbl"><span>Alignment</span><button class="q" aria-expanded="false" aria-label="What is Alignment?">?</button><b id="v-ali"></b></div>
+      <input type="range" id="s-ali" min="0" max="3" step="0.05" value="1.0" aria-label="Alignment">
+      <p class="help" hidden>How much they want to fall in line: match the heading of the birds it can see.</p>
+    </div>
+
+    <div class="row" data-k="coh">
+      <div class="lbl"><span>Cohesion</span><button class="q" aria-expanded="false" aria-label="What is Cohesion?">?</button><b id="v-coh"></b></div>
+      <input type="range" id="s-coh" min="0" max="3" step="0.05" value="0.9" aria-label="Cohesion">
+      <p class="help" hidden>How much they want to stay together: drift toward the middle of the birds it can see.</p>
+    </div>
+
+    <div class="row" data-k="vis">
+      <div class="lbl"><span>Vision</span><button class="q" aria-expanded="false" aria-label="What is Vision?">?</button><b id="v-vis"></b></div>
+      <input type="range" id="s-vis" min="14" max="130" step="1" value="52" aria-label="Vision">
+      <p class="help" hidden>How far a bird can see. See far, and they all move as one; see only what's nearby, and the flock breaks into smaller groups.</p>
+    </div>
+
+    <div class="row" data-k="cnt">
+      <div class="lbl"><span>Flock size</span><button class="q" aria-expanded="false" aria-label="What is Flock size?">?</button><b id="v-cnt"></b></div>
+      <input type="range" id="s-cnt" min="50" max="4000" step="50" value="500" aria-label="Flock size">
+      <p class="help" hidden>How many birds are in the flock. Moving this starts a fresh flock.</p>
+    </div>
+
+    <div class="row" data-k="fade">
+      <div class="lbl"><span>Trails</span><button class="q" aria-expanded="false" aria-label="What is Trails?">?</button><b id="v-fade"></b></div>
+      <input type="range" id="s-fade" min="0.02" max="1" step="0.01" value="0.16" aria-label="Trails">
+      <p class="help" hidden>How long the path behind each bird stays on screen before fading.</p>
+    </div>
+
+    <div class="row" data-k="spd">
+      <div class="lbl"><span>Speed</span><button class="q" aria-expanded="false" aria-label="What is Speed?">?</button><b id="v-spd"></b></div>
+      <input type="range" id="s-spd" min="0.4" max="7" step="0.05" value="2.6" aria-label="Speed">
+      <p class="help" hidden>How fast the birds fly. They all travel at the same speed.</p>
+    </div>
+
+    <div class="btns" id="transport">
+      <button id="b-play">⏸ Pause</button>
+      <button id="b-back">◀ Step</button>
+      <button id="b-fwd">Step ▶</button>
+    </div>
+
+    <div id="link">
+      <p>Link to these settings</p>
+      <div class="lr">
+        <input id="url" readonly spellcheck="false" aria-label="Link to these settings">
+        <button id="b-copy">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ft">
+    <a id="more" href="about.html" target="_blank" rel="noopener">How this works →</a>
+    <div class="ver" id="ver"></div>
+    <button id="b-lic" title="MIT License">© 2026 Eric Johnson · MIT License</button>
+  </div>
+</div>
+<button id="tog" title="Show controls" aria-label="Show controls">☰</button>
+
+<div id="lic" class="hid">
+  <div id="licBox">
+    <h2>MIT License</h2>
+    <p class="cr">Copyright © 2026 Eric Johnson</p>
+    <p>Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the “Software”), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:</p>
+    <p>The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.</p>
+    <p>THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.</p>
+    <button id="licOk">OK</button>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+var VERSION = '2.0';   // web release two: index.html was release one
+var $ = function(id){ return document.getElementById(id); };
+function qp(name){
+  var m = new RegExp('[?&]' + name + '(?:=([\\w.-]*))?(?:&|$)').exec(location.search);
+  return m ? (m[1] || '') : null;
+}
+var mq = window.matchMedia ? function(s){ return window.matchMedia(s).matches; } : function(){ return false; };
+
+var P = {sep:1.6, ali:1.0, coh:0.9, vis:52, spd:2.6, cnt:500, fade:0.16};
+var PRESETS = {
+  flock:  {sep:1.6, ali:1.0,  coh:0.9, vis:52,  spd:2.6, cnt:500,  fade:0.16},
+  swarm:  {sep:0.7, ali:0.35, coh:2.2, vis:78,  spd:2.0, cnt:900,  fade:0.10},
+  school: {sep:2.1, ali:2.4,  coh:1.1, vis:44,  spd:4.3, cnt:700,  fade:0.30},
+  gnats:  {sep:2.6, ali:0.0,  coh:0.5, vis:30,  spd:1.5, cnt:400,  fade:0.45},
+  crystal:{sep:3.0, ali:2.9,  coh:0.15,vis:26,  spd:0.9, cnt:1400, fade:0.06}
+};
+
+// ---- colour ------------------------------------------------------------
+// Each bird is coloured by how many neighbours it currently sees.
+// CROWD is the count where the ramp saturates. 7 is not arbitrary: real
+// starlings attend to their 6-7 nearest neighbours (Ballerini et al.,
+// PNAS 2008 - the STARFLAG project). A fully hot bird is seeing a real
+// starling's neighbourhood. The panel no longer explains this; about.html
+// does, at length.
+var CROWD = 7;
+var STOPS = ['#3D63D8', '#2FB6A8', '#EFC94C', '#FF5C38'];
+var LUT = buildLUT(STOPS, 64);
+function buildLUT(stops, n){
+  var out = new Array(n), segs = stops.length - 1;
+  function hex(c){ return [parseInt(c.slice(1,3),16), parseInt(c.slice(3,5),16), parseInt(c.slice(5,7),16)]; }
+  for (var i = 0; i < n; i++){
+    var t = i / (n - 1) * segs, sg = Math.min(segs - 1, t | 0), f = t - sg;
+    var a = hex(stops[sg]), b = hex(stops[sg + 1]);
+    out[i] = 'rgb(' + (a[0] + (b[0]-a[0]) * f | 0) + ',' + (a[1] + (b[1]-a[1]) * f | 0) + ',' + (a[2] + (b[2]-a[2]) * f | 0) + ')';
+  }
+  return out;
+}
+function lutColour(n){
+  var m = n / CROWD; if (m > 1) m = 1;
+  return LUT[(m * (LUT.length - 1)) | 0];
+}
+
+// ---- splash ----------------------------------------------------------------
+// First-run intro, ported from the TV: "boids" grows in from a distance while
+// a small self-contained flock (a distillation of the three rules below)
+// streams around it. The logo's glow doubles as an invisible repulsion border
+// — the same trick as the pointer force in step() — so the flock visibly
+// refuses to cross the light while flying straight through the prompt text.
+//
+// Two things differ from the TV cut. The birds use the full neighbour ramp
+// (lutColour), not a two-tone stand-in. And the prompt names the corner
+// button instead of a remote, because that is how the menu is reached here.
+// A click, tap or any plain key begins; after 45 idle seconds it begins on
+// its own, so an unattended tab still ends up flocking. The real simulation
+// runs behind the splash the whole time, so beginning reveals a flock already
+// in flight. ?nosplash skips all of it.
+var splashActive = false, splashPoke = null;
+(function(){
+  var el = $('splash');
+  if (qp('nosplash') !== null){ el.parentNode.removeChild(el); return; }
+  splashActive = true;
+  var logo = $('slogo'), hint = $('sprompt');
+  if (mq('(hover: none)')) hint.firstChild.nodeValue = 'tap anywhere to begin';
+
+  var scv = $('scv'), sctx = scv.getContext('2d', {alpha:false});
+  var W = 0, H = 0, DPR = 1, N = 0, SPD = 2.3;
+  var px, py, vx, vy, nb;
+
+  function seedFlock(){
+    // deliberately brute force - a splash flock this size never needs a grid
+    N = W < 700 ? 130 : 240;
+    px = new Float32Array(N); py = new Float32Array(N);
+    vx = new Float32Array(N); vy = new Float32Array(N); nb = new Float32Array(N);
+    for (var i = 0; i < N; i++){
+      px[i] = Math.random() * W; py[i] = Math.random() * H;
+      var a = Math.random() * 6.2831853;
+      vx[i] = Math.cos(a) * SPD; vy[i] = Math.sin(a) * SPD;
+    }
+  }
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = scv.clientWidth; H = scv.clientHeight;
+    scv.width = Math.max(1, Math.round(W * DPR));
+    scv.height = Math.max(1, Math.round(H * DPR));
+    sctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    sctx.fillStyle = '#12100E'; sctx.fillRect(0, 0, W, H);
+    if (!N) seedFlock();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---- arrival tuning ------------------------------------------------------
+  // Time-based, not frame-based: every display frame asks "where should the
+  // word be now?", so GROW_MS sets the speed on any refresh rate. easeApproach
+  // shapes the motion: gentle start, long slowing landing — it should read as
+  // something coming your way, not a splash zoom. Reduced motion lands the
+  // word at once and lets the flock, which is content rather than decoration,
+  // carry the intro alone.
+  var RM = mq('(prefers-reduced-motion: reduce)');
+  var GROW_DELAY = RM ? 0 : 400, GROW_MS = RM ? 1 : 5200, PROMPT_AFTER = RM ? 0 : 700;
+  function easeApproach(x){
+    x = Math.max(0, Math.min(1, x));
+    return x < 0.5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2;
+  }
+  var born = performance.now(), ready = false, readyAt = 0, raf = 0;
+
+  function sstep(rx0, ry0, rx1, ry1, g, reach){
+    var vis = 54, vis2 = vis * vis, sr = vis * 0.42, sep2 = sr * sr;
+    var hw = W * 0.5, hh = H * 0.5;
+    for (var i = 0; i < N; i++){
+      var bx = px[i], by = py[i];
+      var ax = 0, ay = 0, cxs = 0, cys = 0, sx = 0, sy = 0, n = 0;
+      for (var k = 0; k < N; k++){
+        if (k === i) continue;
+        var dx = px[k] - bx, dy = py[k] - by;
+        if (dx > hw) dx -= W; else if (dx < -hw) dx += W;
+        if (dy > hh) dy -= H; else if (dy < -hh) dy += H;
+        var d2 = dx * dx + dy * dy;
+        if (d2 > vis2 || d2 === 0) continue;
+        n++; ax += vx[k]; ay += vy[k]; cxs += dx; cys += dy;
+        if (d2 < sep2){ var iv = 1 / d2; sx -= dx * iv; sy -= dy * iv; }
+      }
+      nb[i] = n;
+      var nvx = vx[i], nvy = vy[i];
+      if (n > 0){
+        var inv = 1 / n;
+        nvx += (ax * inv - nvx) * 0.05 + cxs * inv * 0.0016 * 0.9 + sx * 22 * 1.6;
+        nvy += (ay * inv - nvy) * 0.05 + cys * inv * 0.0016 * 0.9 + sy * 22 * 1.6;
+      }
+      // the glow border: push from the closest point of the logo's box, the
+      // toy's pointer repulsion aimed at typography
+      if (g > 0.05){
+        var cxp = bx < rx0 ? rx0 : bx > rx1 ? rx1 : bx;
+        var cyp = by < ry0 ? ry0 : by > ry1 ? ry1 : by;
+        var gdx = bx - cxp, gdy = by - cyp, gd2 = gdx * gdx + gdy * gdy;
+        if (gd2 === 0){ gdx = bx - (rx0 + rx1) * 0.5; gdy = by - (ry0 + ry1) * 0.5; gd2 = gdx * gdx + gdy * gdy || 1; }
+        if (gd2 < reach * reach){
+          var gd = Math.sqrt(gd2);
+          var f = (1 - gd / reach) * 2.8 * g / (gd || 1);
+          nvx += gdx * f; nvy += gdy * f;
+        }
+      }
+      var sp = Math.sqrt(nvx * nvx + nvy * nvy); if (sp < 1e-6) sp = 1e-6;
+      var kk = SPD / sp; nvx *= kk; nvy *= kk;
+      var nx = bx + nvx, ny = by + nvy;
+      if (nx < 0) nx += W; else if (nx >= W) nx -= W;
+      if (ny < 0) ny += H; else if (ny >= H) ny -= H;
+      vx[i] = nvx; vy[i] = nvy; px[i] = nx; py[i] = ny;
+    }
+  }
+  function sdraw(){
+    sctx.globalAlpha = 0.16;
+    sctx.fillStyle = '#12100E'; sctx.fillRect(0, 0, W, H);
+    sctx.globalAlpha = 1;
+    for (var i = 0; i < N; i++){
+      var sp = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]) || 1e-6;
+      var ux = vx[i] / sp, uy = vy[i] / sp;
+      sctx.fillStyle = lutColour(nb[i]);   // the real ramp, not a TV stand-in
+      var x = px[i], y = py[i];
+      sctx.beginPath();
+      sctx.moveTo(x + ux * 5.4, y + uy * 5.4);
+      sctx.lineTo(x - ux * 3.6 + uy * 2.3, y - uy * 3.6 - ux * 2.3);
+      sctx.lineTo(x - ux * 3.6 - uy * 2.3, y - uy * 3.6 + ux * 2.3);
+      sctx.closePath(); sctx.fill();
+    }
+  }
+  function frame(t){
+    var g = easeApproach((t - born - GROW_DELAY) / GROW_MS);
+    logo.style.opacity = g;
+    logo.style.transform = 'translate(-50%,-58%) scale(' + (0.08 + 0.92 * g) + ')';
+    if (!ready && g >= 1 && t - born > GROW_DELAY + GROW_MS + PROMPT_AFTER){
+      ready = true; readyAt = t; hint.classList.add('show');
+    }
+    if (ready && t - readyAt > 45000) return begin();
+    // The border hugs the glow and scales with the word — deliberately tight,
+    // so birds graze the light and fly straight through the prompt text below.
+    // The pass-through is the point: it makes the word's avoidance unmistakable.
+    var r = logo.getBoundingClientRect(), pad = 6;
+    var reach = Math.max(22, r.height * 0.38);
+    sstep(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad, g, reach);
+    sdraw();
+    raf = requestAnimationFrame(frame);
+  }
+  function begin(){
+    if (!splashActive) return;
+    splashActive = false;
+    cancelAnimationFrame(raf);
+    window.removeEventListener('resize', resize);
+    el.classList.add('gone');
+    setTimeout(function(){ if (el.parentNode) el.parentNode.removeChild(el); }, 900);
+  }
+  // impatient? the first poke finishes the arrival right now, the next begins
+  splashPoke = function(){ if (ready) begin(); else born -= GROW_MS; };
+  el.addEventListener('pointerdown', function(e){ e.preventDefault(); splashPoke(); });
+  raf = requestAnimationFrame(frame);
+})();
+
+// ---- the simulation --------------------------------------------------------
+var cv = $('cv'), ctx = cv.getContext('2d', {alpha:false});
+var W = 0, H = 0, DPR = 1;
+var FW = 0, FH = 0, FX = 0, FY = 0;   // simulation field (fills the canvas)
+var px, py, vx, vy, nb, N = 0;
+var mx = -1e5, my = -1e5;
+var seed = 88172645463325252;
+var BODY = 9;   // a drawn bird is 5.4 + 3.6 px nose to tail — the unit the readouts speak in
+
+function rnd(){ seed ^= seed << 13; seed ^= seed >>> 7; seed ^= seed << 17; return ((seed >>> 8) & 0xFFFFFF) / 0x1000000; }
+
+function computeField(){
+  FW = W; FH = H; FX = 0; FY = 0;
+}
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.clientWidth; H = cv.clientHeight;
+  computeField();
+  cv.width = Math.max(1, Math.round(W * DPR));
+  cv.height = Math.max(1, Math.round(H * DPR));
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#12100E'; ctx.fillRect(0, 0, W, H);
+}
+
+function init(n){
+  N = n;
+  px = new Float32Array(n); py = new Float32Array(n);
+  vx = new Float32Array(n); vy = new Float32Array(n); nb = new Float32Array(n);
+  for (var i = 0; i < n; i++){
+    px[i] = rnd() * FW; py[i] = rnd() * FH;
+    var a = rnd() * 6.2831853;
+    vx[i] = Math.cos(a) * P.spd; vy[i] = Math.sin(a) * P.spd;
+  }
+  tapeReset();
+}
+
+// ---- the tape ---------------------------------------------------------------
+// Step ◀ rewinds by replaying stored frames, not by running the physics
+// backwards (it does not go backwards). A ring buffer of recent states is the
+// cheap, exact answer: rewind is bounded rather than infinite, which is the
+// right trade for a web page. The deeper machinery lives in the other versions.
+// Budget is ~4MB, so the depth falls as the flock grows: ~300 frames at 500
+// birds, ~50 at 4000.
+var TAPE_BYTES = 4e6;
+var tape = [], tapeCap = 0, tapeHead = 0, tapeLen = 0;
+function tapeReset(){
+  tapeCap = Math.max(30, Math.min(300, Math.floor(TAPE_BYTES / (N * 20))));
+  tape = []; tapeHead = 0; tapeLen = 0;
+}
+function tapePush(){
+  var slot = tape[tapeHead];
+  if (!slot || slot.length !== N * 5) slot = tape[tapeHead] = new Float32Array(N * 5);
+  slot.set(px, 0); slot.set(py, N); slot.set(vx, N * 2); slot.set(vy, N * 3); slot.set(nb, N * 4);
+  tapeHead = (tapeHead + 1) % tapeCap;
+  if (tapeLen < tapeCap) tapeLen++;
+}
+function tapePop(){
+  if (!tapeLen) return false;
+  tapeHead = (tapeHead - 1 + tapeCap) % tapeCap;
+  tapeLen--;
+  var s = tape[tapeHead];
+  px.set(s.subarray(0, N)); py.set(s.subarray(N, N * 2));
+  vx.set(s.subarray(N * 2, N * 3)); vy.set(s.subarray(N * 3, N * 4));
+  nb.set(s.subarray(N * 4, N * 5));
+  return true;
+}
+
+// ---- spatial hash ------------------------------------------------------
+// Bin boids into cells of side = vision radius, so each bird only tests the
+// 3x3 block of cells around it instead of the entire flock. Cell indices wrap
+// to match the toroidal field. Always on here — the web version takes the
+// economical route and never offers the naive path; that demonstration lives
+// in the other versions. Falls back to brute force only when the grid is too
+// small to wrap without visiting a cell twice.
+var gCols = 0, gRows = 0, gCell = 0, gHead = null, gNext = null;
+
+function rebuildGrid(vis){
+  gCell = Math.max(vis, 1);
+  gCols = Math.max(1, Math.floor(FW / gCell));
+  gRows = Math.max(1, Math.floor(FH / gCell));
+  var nc = gCols * gRows;
+  if (!gHead || gHead.length !== nc) gHead = new Int32Array(nc);
+  if (!gNext || gNext.length !== N) gNext = new Int32Array(N);
+  gHead.fill(-1);
+  var cw = FW / gCols, ch = FH / gRows;
+  for (var i = 0; i < N; i++){
+    var cx = px[i] / cw | 0; if (cx < 0) cx = 0; else if (cx >= gCols) cx = gCols - 1;
+    var cy = py[i] / ch | 0; if (cy < 0) cy = 0; else if (cy >= gRows) cy = gRows - 1;
+    var c = cy * gCols + cx;
+    gNext[i] = gHead[c]; gHead[c] = i;
+  }
+}
+
+function gColsOK(vis){
+  var c = Math.max(1, Math.floor(FW / Math.max(vis, 1)));
+  var r = Math.max(1, Math.floor(FH / Math.max(vis, 1)));
+  return c >= 3 && r >= 3;
+}
+
+function step(){
+  var vis = P.vis, vis2 = vis * vis, sr = vis * 0.42, sep2 = sr * sr;
+  var hw = FW * 0.5, hh = FH * 0.5;
+  var hashOK = gColsOK(vis);
+  if (hashOK) rebuildGrid(vis);
+  var cw = FW / gCols, ch = FH / gRows;
+
+  for (var i = 0; i < N; i++){
+    var bx = px[i], by = py[i];
+    var ax = 0, ay = 0, cxs = 0, cys = 0, sx = 0, sy = 0, n = 0;
+
+    if (hashOK){
+      var ci = bx / cw | 0; if (ci < 0) ci = 0; else if (ci >= gCols) ci = gCols - 1;
+      var cj = by / ch | 0; if (cj < 0) cj = 0; else if (cj >= gRows) cj = gRows - 1;
+      for (var oy = -1; oy <= 1; oy++){
+        var yy = (cj + oy + gRows) % gRows;
+        for (var ox = -1; ox <= 1; ox++){
+          var xx = (ci + ox + gCols) % gCols;
+          for (var j = gHead[yy * gCols + xx]; j !== -1; j = gNext[j]){
+            if (j === i) continue;
+            var dx = px[j] - bx, dy = py[j] - by;
+            if (dx > hw) dx -= FW; else if (dx < -hw) dx += FW;
+            if (dy > hh) dy -= FH; else if (dy < -hh) dy += FH;
+            var d2 = dx * dx + dy * dy;
+            if (d2 > vis2 || d2 === 0) continue;
+            n++; ax += vx[j]; ay += vy[j]; cxs += dx; cys += dy;
+            if (d2 < sep2){ var iv = 1 / d2; sx -= dx * iv; sy -= dy * iv; }
+          }
+        }
+      }
+    } else {
+      for (var k = 0; k < N; k++){
+        if (k === i) continue;
+        var dx2 = px[k] - bx, dy2 = py[k] - by;
+        if (dx2 > hw) dx2 -= FW; else if (dx2 < -hw) dx2 += FW;
+        if (dy2 > hh) dy2 -= FH; else if (dy2 < -hh) dy2 += FH;
+        var dd = dx2 * dx2 + dy2 * dy2;
+        if (dd > vis2 || dd === 0) continue;
+        n++; ax += vx[k]; ay += vy[k]; cxs += dx2; cys += dy2;
+        if (dd < sep2){ var iv2 = 1 / dd; sx -= dx2 * iv2; sy -= dy2 * iv2; }
+      }
+    }
+
+    nb[i] = n;
+    var nvx = vx[i], nvy = vy[i];
+    if (n > 0){
+      var inv = 1 / n;
+      nvx += (ax * inv - nvx) * 0.05 * P.ali + cxs * inv * 0.0016 * P.coh + sx * 22 * P.sep;
+      nvy += (ay * inv - nvy) * 0.05 * P.ali + cys * inv * 0.0016 * P.coh + sy * 22 * P.sep;
+    }
+    var pdx = bx - (mx - FX), pdy = by - (my - FY), pd2 = pdx * pdx + pdy * pdy;
+    if (pd2 < 14400 && pd2 > 0){ var pf = 95 / Math.sqrt(pd2); nvx += pdx * pf * 0.022; nvy += pdy * pf * 0.022; }
+
+    var sp = Math.sqrt(nvx * nvx + nvy * nvy); if (sp < 1e-6) sp = 1e-6;
+    var kk = P.spd / sp; nvx *= kk; nvy *= kk;
+    var nx = bx + nvx, ny = by + nvy;
+    if (nx < 0) nx += FW; else if (nx >= FW) nx -= FW;
+    if (ny < 0) ny += FH; else if (ny >= FH) ny -= FH;
+    vx[i] = nvx; vy[i] = nvy; px[i] = nx; py[i] = ny;
+  }
+}
+
+// clear=true wipes the trails first. Rewinding does that: the trails on screen
+// were painted going forward, and leaving them there while the birds walk back
+// through them reads as a smear rather than a rewind.
+function paint(clear){
+  ctx.globalAlpha = clear ? 1 : P.fade;
+  ctx.fillStyle = '#12100E';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+  for (var i = 0; i < N; i++){
+    var sp = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]) || 1e-6;
+    var ux = vx[i] / sp, uy = vy[i] / sp;
+    ctx.fillStyle = lutColour(nb[i]);
+    var x = px[i] + FX, y = py[i] + FY;
+    ctx.beginPath();
+    ctx.moveTo(x + ux * 5.4, y + uy * 5.4);
+    ctx.lineTo(x - ux * 3.6 + uy * 2.3, y - uy * 3.6 - ux * 2.3);
+    ctx.lineTo(x - ux * 3.6 - uy * 2.3, y - uy * 3.6 + ux * 2.3);
+    ctx.closePath(); ctx.fill();
+  }
+  if (mx > -1e4){
+    ctx.strokeStyle = 'rgba(224,138,76,.20)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(mx, my, 120, 0, 6.2831853); ctx.stroke();
+  }
+}
+
+// ---- clock ------------------------------------------------------------------
+// Paused means the canvas is left exactly as it was — no repaint, so the frozen
+// frame keeps its trails instead of fading to black under an idle loop.
+var running = true;
+function loop(){
+  if (running){ tapePush(); step(); paint(false); }
+  requestAnimationFrame(loop);
+}
+function setRunning(on){
+  running = on;
+  $('b-play').textContent = on ? '⏸ Pause' : '▶ Play';
+}
+// First press of either Step while running just stops the clock — the same
+// bargain the TV remote strikes, so nobody loses a frame to a stray press.
+function stepFwd(){
+  if (running){ setRunning(false); return; }
+  tapePush(); step(); paint(false);
+}
+function stepBack(){
+  if (running){ setRunning(false); return; }
+  if (tapePop()) paint(true);
+}
+
+// ---- readouts ---------------------------------------------------------------
+// No slider shows a raw number. Three of them are dimensionless weights with no
+// unit to give, so they report appetite instead — and because all three share
+// one vocabulary, a preset can be read as three words: Gnats is desperate,
+// indifferent, reluctant, which is the whole of what a gnat cloud is. The rest
+// have real units hiding in the code, so they say them.
+var WILL = ['indifferent', 'reluctant', 'willing', 'eager', 'desperate'];
+function will(v){
+  if (v <= 0.001) return WILL[0];
+  if (v <= 0.75) return WILL[1];
+  if (v <= 1.5) return WILL[2];
+  if (v <= 2.25) return WILL[3];
+  return WILL[4];
+}
+function readout(k, v){
+  if (k === 'sep' || k === 'ali' || k === 'coh') return will(v);
+  if (k === 'vis'){
+    var n = Math.max(1, Math.round(v / BODY));
+    return n + (n === 1 ? ' body length' : ' body lengths');
+  }
+  if (k === 'cnt') return Math.round(v) + ' birds';
+  if (k === 'fade'){
+    // how long a trail stays legible: the fade multiplies what is on screen by
+    // (1 - v) every frame, so this is when it reaches 2% at 60fps
+    var s = v >= 0.999 ? 0 : Math.log(0.02) / Math.log(1 - v) / 60;
+    return s < 0.05 ? 'none' : s.toFixed(1) + ' s';
+  }
+  if (k === 'spd') return Math.round(v * 60 / BODY) + ' lengths/sec';
+  return String(v);
+}
+
+// ---- controls ----------------------------------------------------------
+var SL = ['sep', 'ali', 'coh', 'vis', 'cnt', 'fade', 'spd'];
+
+function syncUI(){
+  for (var i = 0; i < SL.length; i++){
+    var k = SL[i];
+    $('s-' + k).value = P[k];
+    $('v-' + k).textContent = readout(k, P[k]);
+  }
+  paintLink();
+}
+SL.forEach(function(k){
+  var el = $('s-' + k);
+  el.addEventListener('input', function(){
+    P[k] = parseFloat(this.value);
+    $('v-' + k).textContent = readout(k, P[k]);
+    if (k === 'cnt') init(Math.round(P.cnt));
+    markCustom();
+    paintLink();
+  });
+  // the address bar catches up when the thumb is released, so whichever copy
+  // someone reaches for — the field below or the browser's own — is current
+  el.addEventListener('change', pushHash);
+});
+
+function applyPreset(name){
+  var p = PRESETS[name]; if (!p) return;
+  for (var k in p) P[k] = p[k];
+  syncUI(); init(Math.round(P.cnt));
+  [].forEach.call(document.querySelectorAll('#presets button'), function(b){
+    b.classList.toggle('on', b.dataset.p === name);
+  });
+  pushHash();
+}
+[].forEach.call(document.querySelectorAll('#presets button'), function(b){
+  b.addEventListener('click', function(){ applyPreset(b.dataset.p); });
+});
+function markCustom(){
+  [].forEach.call(document.querySelectorAll('#presets button'), function(b){ b.classList.remove('on'); });
+}
+
+$('b-play').addEventListener('click', function(){ setRunning(!running); });
+$('b-back').addEventListener('click', stepBack);
+$('b-fwd').addEventListener('click', stepFwd);
+
+// ---- help: one open at a time ------------------------------------------------
+var openHelp = null;
+[].forEach.call(document.querySelectorAll('.row'), function(row){
+  var q = row.querySelector('.q'), help = row.querySelector('.help');
+  q.addEventListener('click', function(){
+    var show = help.hidden;
+    if (openHelp && openHelp !== help){
+      openHelp.hidden = true;
+      openHelp.parentNode.querySelector('.q').setAttribute('aria-expanded', 'false');
+    }
+    help.hidden = !show;
+    q.setAttribute('aria-expanded', show ? 'true' : 'false');
+    openHelp = show ? help : null;
+  });
+});
+
+// ---- the link ----------------------------------------------------------------
+function linkURL(){
+  return location.href.split('#')[0] + '#' + SL.map(function(k){ return k + '=' + P[k]; }).join('&');
+}
+function paintLink(){ $('url').value = linkURL(); }
+function pushHash(){ history.replaceState(null, '', '#' + SL.map(function(k){ return k + '=' + P[k]; }).join('&')); }
+$('b-copy').addEventListener('click', function(){
+  var btn = this, url = linkURL();
+  var done = function(){ btn.textContent = 'Copied'; setTimeout(function(){ btn.textContent = 'Copy'; }, 1400); };
+  $('url').select();
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, done);
+  else { try { document.execCommand('copy'); done(); } catch(e){} }
+});
+
+// ---- the write-up: its own window, sharing nothing ---------------------------
+// A real detached window on desktop so it can sit beside the flock and be
+// resized; on a phone or tablet the features are ignored and it opens as a tab,
+// which is the right answer there anyway.
+$('more').addEventListener('click', function(e){
+  if (mq('(hover: none)')) return;
+  e.preventDefault();
+  var w = Math.min(820, Math.max(430, Math.round(screen.availWidth * 0.42)));
+  var h = Math.round(screen.availHeight * 0.88);
+  window.open(this.href, 'boids-about',
+    'noopener,resizable=yes,scrollbars=yes,width=' + w + ',height=' + h);
+});
+
+$('hide').addEventListener('click', function(){ $('ui').classList.add('hid'); });
+$('tog').addEventListener('click', function(){ $('ui').classList.remove('hid'); });
+
+// ---- the licence: the same notice the TV keeps one D-pad press away --------
+var licOpen = false;
+function openLic(){ licOpen = true; $('lic').classList.remove('hid'); $('licOk').focus(); }
+function closeLic(){ licOpen = false; $('lic').classList.add('hid'); }
+$('b-lic').addEventListener('click', openLic);
+$('licOk').addEventListener('click', closeLic);
+$('lic').addEventListener('click', function(e){ if (e.target === this) closeLic(); });
+
+// One keyboard rule, in the TV's spirit: while the splash is up any plain key
+// pokes it along; afterwards Escape backs out of whatever is covering the
+// flock — the licence first, then the panel. Space stops the clock, because
+// every other player on earth does. Modified keys stay the browser's.
+window.addEventListener('keydown', function(e){
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (splashActive){ if (splashPoke) splashPoke(); return; }
+  if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.key === ' '){ e.preventDefault(); setRunning(!running); return; }
+  if (e.key !== 'Escape') return;
+  if (licOpen) closeLic();
+  else $('ui').classList.add('hid');
+});
+
+cv.addEventListener('pointermove', function(e){ mx = e.clientX; my = e.clientY; });
+cv.addEventListener('pointerdown', function(e){ mx = e.clientX; my = e.clientY; });
+cv.addEventListener('pointerleave', function(){ mx = -1e5; my = -1e5; });
+cv.addEventListener('pointerup', function(){ mx = -1e5; my = -1e5; });
+
+function readHash(){
+  if (!location.hash || location.hash.length < 3) return false;
+  var ok = false;
+  location.hash.slice(1).split('&').forEach(function(kv){
+    var a = kv.split('='); if (a.length !== 2) return;
+    var el = $('s-' + a[0]); if (!el) return;
+    var v = parseFloat(a[1]); if (isNaN(v)) return;
+    v = Math.min(parseFloat(el.max), Math.max(parseFloat(el.min), v));
+    P[a[0]] = v; ok = true;
+  });
+  return ok;
+}
+
+var rt;
+window.addEventListener('resize', function(){
+  clearTimeout(rt);
+  rt = setTimeout(function(){ resize(); init(Math.round(P.cnt)); }, 140);
+});
+
+$('ver').textContent = 'boids for the web · v' + VERSION;
+resize();
+if (readHash()) markCustom();
+if (W < 640) P.cnt = Math.min(P.cnt, 700);
+syncUI();
+init(Math.round(P.cnt));
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

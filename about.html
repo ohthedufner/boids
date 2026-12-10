@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>boids — how this works</title>
+<meta name="description" content="What the flock is doing, what each control changes, and why the birds change colour.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2312100E'/><path d='M23 16 L11 22 L13.5 16 L11 10 Z' fill='%23E08A4C'/></svg>">
+<style>
+:root{
+  --bg:#12100E; --line:rgba(255,255,255,.13);
+  --fg:#EDE6DA; --dim:#9C9184; --accent:#E08A4C;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{
+  margin:0; background:var(--bg); color:var(--fg);
+  font:15px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+/* sized for a narrow detached window sitting beside the flock, not for a
+   full-width browser tab — this page is meant to be read side by side */
+main{max-width:34em;margin:0 auto;padding:34px 22px 56px}
+
+h1{
+  font:300 clamp(40px,11vw,62px)/1 "Segoe UI Light","Segoe UI",Roboto,ui-sans-serif,sans-serif;
+  letter-spacing:.07em;margin:0;color:#F3EBDD;
+  text-shadow:0 0 .09em rgba(237,230,218,.4), 0 0 .3em rgba(224,138,76,.42),
+              0 0 .9em rgba(224,138,76,.2);
+}
+.sub{color:var(--dim);font-size:13px;letter-spacing:.22em;margin:14px 0 34px}
+
+h2{font-size:17px;font-weight:600;margin:38px 0 10px;letter-spacing:.2px}
+h2 + p{margin-top:0}
+p{margin:0 0 14px}
+em{color:var(--fg);font-style:normal;font-weight:500}
+a{color:var(--accent)}
+
+hr{border:0;border-top:1px solid var(--line);margin:34px 0}
+
+/* the three rules, given the weight they deserve */
+.rule{border-left:2px solid var(--accent);padding:2px 0 2px 14px;margin:0 0 18px}
+.rule b{display:block;font-size:15px;font-weight:600;margin-bottom:2px}
+.rule span{color:var(--dim);font-size:14px}
+
+dl{margin:0}
+dt{font-weight:600;margin:16px 0 2px}
+dd{margin:0;color:var(--dim);font-size:14px}
+
+.will{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 18px}
+.will th,.will td{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.will th{color:var(--dim);font-weight:500;font-size:12px;letter-spacing:.3px}
+.will td:first-child{color:var(--fg);font-weight:500;white-space:nowrap}
+.will td{color:var(--dim)}
+
+.ramp{height:9px;border-radius:5px;margin:10px 0 6px;
+  background:linear-gradient(90deg,#3D63D8,#2FB6A8,#EFC94C,#FF5C38)}
+.rampkey{display:flex;justify-content:space-between;color:var(--dim);font-size:12px;margin-bottom:16px}
+
+footer{color:var(--dim);font-size:12.5px;line-height:1.6}
+footer .ver{letter-spacing:.2px;margin-bottom:3px}
+</style>
+</head>
+<body>
+<main>
+
+<h1>boids</h1>
+<p class="sub">how this works</p>
+
+<p>Nobody wrote the flock. There is no plan, no leader, and no path for the
+group to follow. Every bird on that screen is running the same three
+instructions, checking only the neighbours close enough to see, and the shape
+you are watching is what falls out of that — a whole made entirely of parts
+that have no idea the whole exists.</p>
+
+<p>The idea is Craig Reynolds', from 1986. He was after believable flocking for
+computer graphics and found that three rules were enough. They are still
+enough.</p>
+
+<h2>The three desires</h2>
+
+<p>Each rule is an urge pulling on a bird every single frame. None of them
+wins outright; the bird steers along the sum of all three, and the character of
+a flock is decided by which urge is loudest.</p>
+
+<div class="rule"><b>Separation</b><span>How much they want to spread out —
+steer away from the birds it can see crowding too close.</span></div>
+
+<div class="rule"><b>Alignment</b><span>How much they want to fall in line —
+match the heading of the birds it can see.</span></div>
+
+<div class="rule"><b>Cohesion</b><span>How much they want to stay together —
+drift toward the middle of the birds it can see.</span></div>
+
+<p>Those three sliders have no units, because there is nothing to measure them
+in. What matters is not how big one of them is but how big it is <em>next to
+the other two</em>. So instead of a number they report appetite, on one scale
+shared by all three:</p>
+
+<table class="will">
+<tr><th>indifferent</th><th>reluctant</th><th>willing</th><th>eager</th><th>desperate</th></tr>
+</table>
+
+<p>Which means a preset can be read as three words. Here are the five, in
+order of <em>spread out · fall in line · stay together</em>:</p>
+
+<table class="will">
+<tr><td>Flock</td><td>eager · willing · willing</td></tr>
+<tr><td>Swarm</td><td>reluctant · reluctant · eager</td></tr>
+<tr><td>School</td><td>eager · desperate · willing</td></tr>
+<tr><td>Gnats</td><td>desperate · indifferent · reluctant</td></tr>
+<tr><td>Crystal</td><td>desperate · desperate · reluctant</td></tr>
+</table>
+
+<p>Read the Gnats row aloud — <em>desperate to spread out, indifferent to
+direction, reluctant to gather</em> — and you have described a cloud of gnats
+completely. Crystal differs from it by one word, and that one word is the whole
+difference between a jittering cloud and a lattice.</p>
+
+<h2>What a bird can see</h2>
+
+<p>Notice that all three rules end the same way: <em>the birds it can see</em>.
+That is not a turn of phrase, it is the mechanism. A bird has no idea the flock
+exists. It knows only its own small neighbourhood, and every urge it feels is
+computed from that handful of neighbours and nothing else.</p>
+
+<p><em>Vision</em> sets how big that neighbourhood is, which makes it the most
+powerful control on the panel — it does not change any rule, it changes who
+every rule is about. Widen it and news travels across the whole population, so
+they move as one body. Narrow it and the flock loses the ability to agree with
+itself, and breaks into separate groups that drift past each other like
+strangers.</p>
+
+<p>It is measured in <em>body lengths</em>, not pixels, because that is the
+only scale a bird would recognise — and it is the unit the people who study
+real flocks use for exactly that reason. At the default, a bird watches about
+six birds' worth of space around itself.</p>
+
+<h2>The rest of the dials</h2>
+
+<dl>
+<dt>Flock size</dt>
+<dd>How many birds. Moving it starts a fresh flock rather than adding to the
+one on screen, because the birds have to be given somewhere to be.</dd>
+
+<dt>Trails</dt>
+<dd>How long the path behind each bird stays on screen before fading. Long
+trails turn the flock into a picture of where it has been; short ones show you
+only where it is.</dd>
+
+<dt>Speed</dt>
+<dd>How fast the birds fly, in body lengths per second. They all travel at
+exactly the same speed — the rules turn birds, they never hurry them.</dd>
+
+<dt>Pause, and stepping</dt>
+<dd>Speed sets how fast time runs; these stop it and move it by hand. Stepping
+forward runs one frame. Stepping back rewinds through frames that have been
+kept, which is a few hundred with a small flock and fewer with a large one —
+the birds are remembered, not re-derived.</dd>
+</dl>
+
+<h2>Why they change colour</h2>
+
+<p>Every bird is coloured by one thing: how many neighbours it can see right
+now.</p>
+
+<div class="ramp"></div>
+<div class="rampkey"><span>alone</span><span>seven or more</span></div>
+
+<p>The ramp saturates at seven, and that number is not a design choice. In
+2008 the STARFLAG project reconstructed the three-dimensional positions of
+thousands of starlings over Rome and found that each bird attends to a roughly
+fixed <em>number</em> of neighbours — six or seven — rather than to everything
+within a fixed distance. So a bird burning hot on your screen is seeing a real
+starling's neighbourhood.</p>
+
+<p>Watch the colour move rather than the birds, and you can see the crowding
+travel through the flock as a wave.</p>
+
+<h2>Keeping what you make</h2>
+
+<p>Every setting lives in the page's own address. The field at the bottom of
+the panel always shows the link to exactly what is on screen — drag a slider
+and it updates. Send that link to someone and they open your flock, not the
+default one.</p>
+
+<p>Two more conveniences: <em>space</em> stops and starts the clock, and
+<em>escape</em> puts the panel away when you would rather just watch. The
+<span style="white-space:nowrap">☰</span> in the corner brings it back.</p>
+
+<hr>
+
+<footer>
+<div class="ver">boids for the web · v2.0</div>
+<div>© 2026 Eric Johnson · MIT License</div>
+</footer>
+
+</main>
+</body>
+</html>
