@@ -20,6 +20,15 @@ const os = require('os');
 const PORT = parseInt(process.env.PORT, 10) || 8014;
 const ROOT = __dirname;
 const MAX_MSG = 64 * 1024 * 1024;
+// A peer that stops reading — a phone that slept, or one that walked off the
+// network without saying goodbye — must never slow the room down, let alone
+// stop it. So we never wait on a peer, we bound what we will hold for one
+// (PEER_BACKLOG), and we drop the ones that have plainly gone (SILENT_MS).
+// The model may be alone on a wall for months; nothing a remote does,
+// including vanishing, is allowed to reach it.
+const PEER_BACKLOG = +process.env.RELAY_BACKLOG || 8 * 1024 * 1024;
+const PING_MS = +process.env.RELAY_PING_MS || 5000;
+const SILENT_MS = +process.env.RELAY_SILENT_MS || 20000;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -98,13 +107,35 @@ server.on('upgrade', (req, sock) => {
   peers.add(sock);
   sock.setNoDelay(true);
 
+  // Gone, as opposed to merely behind. A peer that is slow but alive keeps
+  // bytes moving one way or the other: a busy tablet drains what we send it, an
+  // idle phone answers our pings all by itself. Only when neither has happened
+  // for SILENT_MS is nobody home. Silence alone would not do — a ping queues up
+  // behind whatever we are already sending, so a peer hauling a large run file
+  // could not answer one until it had caught up.
+  let lastHeard = Date.now(), lastDrain = Date.now(), backlog = 0;
+  const heartbeat = setInterval(() => {
+    const now = Date.now();
+    const queued = sock.writableLength;
+    if (queued < backlog) lastDrain = now;   // bytes are still moving
+    backlog = queued;
+    if (now - lastHeard > SILENT_MS && now - lastDrain > SILENT_MS) return sock.destroy();
+    sock.write(encodeFrame(Buffer.alloc(0), 9));
+  }, PING_MS);
+
   let buf = Buffer.alloc(0);
   let frag = null;   // {op, parts} while a fragmented message is in flight
   const deliver = (op, payload) => {
     const out = encodeFrame(payload, op);
-    for (const p of peers) if (p !== sock && !p.destroyed) p.write(out);
+    for (const p of peers) {
+      if (p === sock || p.destroyed) continue;
+      // too far behind to catch up: drop that peer, never the room
+      if (p.writableLength > PEER_BACKLOG) p.destroy();
+      else p.write(out);
+    }
   };
   sock.on('data', d => {
+    lastHeard = Date.now();
     buf = buf.length ? Buffer.concat([buf, d]) : d;
     try {
       let f;
@@ -125,7 +156,11 @@ server.on('upgrade', (req, sock) => {
       }
     } catch (e) { sock.destroy(); }
   });
-  const bye = () => { peers.delete(sock); if (!peers.size) rooms.delete(room); };
+  const bye = () => {
+    clearInterval(heartbeat);
+    peers.delete(sock);
+    if (!peers.size) rooms.delete(room);
+  };
   sock.on('close', bye);
   sock.on('error', bye);
 });

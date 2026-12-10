@@ -90,6 +90,13 @@ function assert(cond, label) {
   c = await waitFor(m => m.t === 'clock' && m.running === false, 'pause');
   console.log('ok: go/pause round trip');
 
+  // 7b. toggle: the model decides, so a client with a stale clock cannot be wrong
+  send({ t: 'do', cmd: 'toggle' });
+  c = await waitFor(m => m.t === 'clock' && m.running === true, 'toggle into motion');
+  send({ t: 'do', cmd: 'toggle' });
+  c = await waitFor(m => m.t === 'clock' && m.running === false, 'toggle back to rest');
+  console.log('ok: toggle reads the clock off the model, not the client');
+
   // 8. determinism: same setup twice -> identical telemetry after 5 steps
   async function runFive() {
     send({ t: 'setup', profile: { seed: 42, cnt: 200, sep: 1.6, ali: 1.0, coh: 0.9, vis: 52, spd: 2.6 } });

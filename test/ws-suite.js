@@ -6,8 +6,31 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const net = require('net');
+const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
+
+// Both runners start their relay with this clock so the suite can watch a
+// silent peer get reaped without sitting here for twenty seconds.
+const REAP = { pingMs: 500, silentMs: 2500 };
+
+// A peer that completes the handshake and then never reads a byte — the exact
+// impression a phone makes when its tab is frozen: socket open, nobody home.
+// Left paused on purpose, so the kernel buffer fills and the window shuts.
+function stalledPeer(PORT, room) {
+  return new Promise((res, rej) => {
+    const sock = net.connect(PORT, '127.0.0.1');
+    sock.on('error', rej);
+    sock.on('connect', () => {
+      sock.write('GET /ws/' + room + ' HTTP/1.1\r\nHost: x\r\n' +
+                 'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ' +
+                 crypto.randomBytes(16).toString('base64') +
+                 '\r\nSec-WebSocket-Version: 13\r\n\r\n');
+      setTimeout(() => res(sock), 200);
+    });
+  });
+}
 
 function assert(cond, label) {
   if (!cond) { console.log('FAIL: ' + label); process.exit(1); }
@@ -100,6 +123,35 @@ async function runSuite(PORT) {
   const tel = await waitFor(m => m.t === 'telemetry', 'telemetry over WS');
   assert(typeof tel.pol === 'number', 'telemetry streams to the room');
 
+  // ---- a peer that stopped reading ----
+  // The failure this guards is the one that bit a wall piece: a phone sleeps or
+  // is sent to the background, keeps its socket open, and drains nothing. A
+  // relay that writes to peers on the sender's thread blocks there, and the
+  // whole room — the model included — goes silent until TCP gives up minutes
+  // later. Paused at the time, the screen simply freezes. Nothing a remote does
+  // may reach the model, including doing nothing at all.
+  const asleep = await stalledPeer(PORT, 't1');
+  for (let i = 0; i < 150; i++) send({ t: 'export' });   // multi-KB each, far past any buffer
+  await sleep(400);
+  let roomLives = true;
+  send({ t: 'set', key: 'coh', value: 0.7 });
+  try { await waitFor(m => m.t === 'state' && m.key === 'coh' && m.value === 0.7, 'room alive', 8000); }
+  catch (e) { roomLives = false; }
+  assert(roomLives, 'A STALLED PEER CANNOT STOP THE ROOM');
+  asleep.destroy();
+
+  // ---- a peer that never answers ----
+  // A phone that walks off the network never says goodbye. The relay pings;
+  // anything that has not made a sound by silentMs is presumed gone, so a piece
+  // paired with a hundred times does not accumulate a hundred ghosts.
+  const mute = await stalledPeer(PORT, 'quiet');
+  let reaped = false;
+  mute.on('close', () => { reaped = true; });
+  await sleep(REAP.silentMs * 2 + 800);
+  mute.resume();          // a paused socket never notices the close
+  await sleep(400);
+  assert(reaped, 'a peer that never answers a ping is reaped');
+
   // ---- room isolation ----
   const c2got = [];
   const c2 = new WebSocket('ws://127.0.0.1:' + PORT + '/ws/OTHER');
@@ -115,4 +167,4 @@ async function runSuite(PORT) {
   c1.close(); c2.close();
 }
 
-module.exports = { runSuite, assert, sleep, makeGet };
+module.exports = { runSuite, assert, sleep, makeGet, stalledPeer, REAP };

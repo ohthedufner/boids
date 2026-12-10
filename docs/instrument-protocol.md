@@ -29,6 +29,22 @@ LAN tablet simultaneously — its echoes keep them agreeing):
   single source of truth. Clients auto-reconnect; the model re-announces
   `describe` on every socket open, so reconnection needs no ceremony.
 
+Both relays (`relay.js` and the TV apps' Java port) hold one rule above
+dumbness: **no peer may slow the room down, and none may stop it.** Each peer
+is written to from its own thread, never the sender's, so a client that stops
+draining — a phone whose tab the OS froze, one that left the network without
+saying goodbye — cannot wedge the room and strand the model. Such a peer is
+dropped: pings prove an idle peer alive, and a peer that neither answers nor
+drains anything is presumed gone. Being dropped is unremarkable — the client
+reconnects and re-`hello`s, which is what it wanted anyway, since its view of
+the model went stale while it was away.
+
+The obligation this puts on a client: **notice**. A socket the browser still
+calls open is not proof of anything; a phone that slept wakes holding one with
+nothing travelling down it. Telemetry arrives four times a second, so silence
+is the tell — the shipped clients drop the socket and re-pair after four
+seconds of it, and say `reconnecting…` while they do.
+
 Pairing: `model.html?room` (no value) generates a 4-character room code and
 shows the tablet URL — as text and as a **QR code** — in the corner of the
 display whenever the model is paused; `?room=CODE` pins the code. `?pair=<page>`
@@ -70,8 +86,14 @@ Clients ignore messages whose `from` matches their own role.
 | `load` | `file` | restore a run file: state, tree, claims; paused at frame 0 |
 | `divergence` | — | model replies `divSeries` for the active branch |
 
-`do` commands: `go`, `pause`, `step`, `back`, `resumeEnd`, `branchHere`,
-`goto` (with `frame`). All but `go`/`pause` require the model to be paused.
+`do` commands: `go`, `pause`, `toggle`, `step`, `back`, `resumeEnd`,
+`branchHere`, `goto` (with `frame`). All but `go`/`pause`/`toggle` require the
+model to be paused.
+
+`toggle` is `go` or `pause` decided by the model's own truth, so a client need
+not track the clock to drive it. Prefer it for a single play/pause control: a
+client that has been asleep, or one that never sees the clock at all, cannot
+send the opposite of what the screen is showing.
 
 `setup.profile` may contain any parameter below plus `run` (boolean: start
 running, default false = hold at frame 0). Missing keys keep their current

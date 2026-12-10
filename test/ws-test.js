@@ -5,7 +5,7 @@
 // Run: node test/ws-test.js   (needs Node >= 22 for the native WebSocket client)
 const path = require('path');
 const { spawn } = require('child_process');
-const { runSuite, assert, sleep } = require('./ws-suite.js');
+const { runSuite, assert, sleep, REAP } = require('./ws-suite.js');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 8077;
@@ -13,7 +13,11 @@ const PORT = 8077;
 (async () => {
   // ---- start the relay ----
   const relay = spawn(process.execPath, ['relay.js'], {
-    cwd: ROOT, env: Object.assign({}, process.env, { PORT: String(PORT) })
+    cwd: ROOT, env: Object.assign({}, process.env, {
+      PORT: String(PORT),
+      RELAY_PING_MS: String(REAP.pingMs),
+      RELAY_SILENT_MS: String(REAP.silentMs)
+    })
   });
   let up = false;
   relay.stdout.on('data', d => { if (/listening/.test(String(d))) up = true; });

@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -23,8 +24,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,6 +41,24 @@ public class RelayServer {
     }
 
     private static final int MAX_MSG = 64 * 1024 * 1024;
+    // A peer that stops reading — a phone that slept, or one that walked off
+    // the network without saying goodbye — must never slow the room down, let
+    // alone stop it. So every peer owns an outbound queue and a thread to drain
+    // it: the only thread allowed to wait on a socket is that socket's own. The
+    // model may be alone on a wall for months with no phone in the building;
+    // nothing a remote does, including vanishing, is allowed to reach it.
+    //
+    // PEER_BACKLOG is a memory bound, not a verdict — a frame of any size is
+    // always accepted into an empty queue, so a tablet pulling a large run file
+    // is never punished for being slow. What actually costs a peer its seat is
+    // going quiet in both directions at once: see Peer.gone().
+    private static final int PEER_BACKLOG = (int) tune("boids.relay.backlog", 8 * 1024 * 1024);
+    private static final int PEER_FRAMES = 4096;   // secondary guard against a flood of tiny frames
+    private static final int CHUNK = 64 * 1024;    // write granularity, so draining is observable
+    private static final long PING_MS = tune("boids.relay.pingMs", 5000);
+    private static final long SILENT_MS = tune("boids.relay.silentMs", 20000);
+    private static final long HANDSHAKE_MS = tune("boids.relay.handshakeMs", 10000);
+    private static final byte[] PING = encodeFrame(new byte[0], 9);
     private static final Pattern WS_PATH = Pattern.compile("^/ws/([\\w-]{1,32})$");
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static final Map<String, String> MIME = new HashMap<>();
@@ -47,6 +70,12 @@ public class RelayServer {
         MIME.put(".json", "application/json");
         MIME.put(".png", "image/png");
         MIME.put(".svg", "image/svg+xml");
+    }
+
+    /** Tunable only so the suites can turn the knobs down; the apps take the defaults. */
+    private static long tune(String prop, long fallback) {
+        try { return Long.parseLong(System.getProperty(prop)); }
+        catch (Exception e) { return fallback; }
     }
 
     private final Assets assets;
@@ -99,6 +128,7 @@ public class RelayServer {
     private void serve(Socket sock) {
         try {
             sock.setTcpNoDelay(true);
+            sock.setSoTimeout((int) HANDSHAKE_MS);   // speculative connections that never speak
             InputStream in = sock.getInputStream();
             OutputStream out = sock.getOutputStream();
             String head = readHead(in);
@@ -181,14 +211,63 @@ public class RelayServer {
     private static final class Peer {
         final Socket sock;
         final OutputStream out;
-        Peer(Socket s, OutputStream o) { sock = s; out = o; }
-        void write(byte[] frame) {
-            synchronized (this) {
-                try { out.write(frame); out.flush(); }
-                catch (IOException e) { destroy(); }
-            }
+        final BlockingQueue<byte[]> queue = new LinkedBlockingQueue<>(PEER_FRAMES);
+        final AtomicInteger queued = new AtomicInteger();   // bytes waiting to go out
+        volatile long lastHeard = System.currentTimeMillis();   // bytes arrived from the peer
+        volatile long lastDrain = System.currentTimeMillis();   // real bytes left for the peer
+        volatile boolean alive = true;
+
+        Peer(Socket s, OutputStream o) {
+            sock = s; out = o;
+            Thread writer = new Thread(this::drain, "relay-write");
+            writer.setDaemon(true);
+            writer.start();
         }
-        void destroy() { try { sock.close(); } catch (IOException ignored) {} }
+
+        /** Hand off a frame. Never blocks: a peer that cannot keep up loses its seat. */
+        void send(byte[] frame) {
+            if (!alive) return;
+            if (queued.get() > PEER_BACKLOG) { destroy(); return; }   // already miles behind
+            queued.addAndGet(frame.length);
+            if (!queue.offer(frame)) destroy();
+        }
+
+        /** A socket's own thread is the only one allowed to wait on it. */
+        private void drain() {
+            try {
+                while (alive) {
+                    byte[] frame = queue.poll(PING_MS, TimeUnit.MILLISECONDS);
+                    if (frame == null) { out.write(PING); out.flush(); continue; }   // prove it is still there
+                    queued.addAndGet(-frame.length);
+                    // In chunks, so a peer hauling a large run file over slow
+                    // wifi keeps proving it is draining, one piece at a time.
+                    for (int off = 0; off < frame.length; off += CHUNK) {
+                        out.write(frame, off, Math.min(CHUNK, frame.length - off));
+                        out.flush();
+                        lastDrain = System.currentTimeMillis();
+                    }
+                }
+            } catch (Exception e) { /* socket gone, or closed out from under us */ }
+            destroy();
+        }
+
+        /**
+         * Gone, as opposed to merely behind. A peer that is slow but alive keeps
+         * bytes moving one way or the other: a busy tablet drains what we send it,
+         * an idle phone answers our pings. Only when neither has happened for
+         * SILENT_MS is nobody home. Silence alone would not do — pings queue up
+         * behind whatever we are already sending, so a peer hauling a large run
+         * file cannot answer one until it has caught up.
+         */
+        boolean gone() {
+            long now = System.currentTimeMillis();
+            return now - lastHeard > SILENT_MS && now - lastDrain > SILENT_MS;
+        }
+
+        void destroy() {
+            alive = false;
+            try { sock.close(); } catch (IOException ignored) {}   // also unblocks a stuck write
+        }
     }
 
     private void websocket(Socket sock, InputStream in, OutputStream out, String room, String key)
@@ -202,6 +281,7 @@ public class RelayServer {
                   .getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
 
+        sock.setSoTimeout((int) PING_MS);   // wake often enough to notice a peer that went quiet
         Set<Peer> peers = rooms.computeIfAbsent(room, r -> new CopyOnWriteArraySet<>());
         Peer me = new Peer(sock, out);
         peers.add(me);
@@ -209,31 +289,32 @@ public class RelayServer {
         int fragOp = -1;
         List<byte[]> fragParts = new ArrayList<>();
         try {
-            while (true) {
-                int b0 = in.read(), b1 = in.read();
-                if (b0 < 0 || b1 < 0) break;
+            while (me.alive) {
+                int b0 = nextFrame(in, me);
+                if (b0 < 0) break;
+                int b1 = mustRead(in, me);
                 boolean fin = (b0 & 0x80) != 0;
                 int op = b0 & 0x0f;
                 boolean masked = (b1 & 0x80) != 0;
                 long len = b1 & 0x7f;
-                if (len == 126) len = ((long) mustRead(in) << 8) | mustRead(in);
+                if (len == 126) len = ((long) mustRead(in, me) << 8) | mustRead(in, me);
                 else if (len == 127) {
                     len = 0;
-                    for (int i = 0; i < 8; i++) len = (len << 8) | mustRead(in);
+                    for (int i = 0; i < 8; i++) len = (len << 8) | mustRead(in, me);
                 }
                 if (len > MAX_MSG || len < 0) break;
                 byte[] mask = null;
                 if (masked) {
                     mask = new byte[4];
-                    readFully(in, mask);
+                    readFully(in, mask, me);
                 }
                 byte[] payload = new byte[(int) len];
-                readFully(in, payload);
+                readFully(in, payload, me);
                 if (mask != null)
                     for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
 
                 if (op == 8) break;
-                else if (op == 9) me.write(encodeFrame(payload, 10));
+                else if (op == 9) me.send(encodeFrame(payload, 10));
                 else if (op == 10) { /* pong */ }
                 else if (op == 1 || op == 2) {
                     if (fin) deliver(peers, me, payload, op);
@@ -266,7 +347,7 @@ public class RelayServer {
 
     private static void deliver(Set<Peer> peers, Peer from, byte[] payload, int op) {
         byte[] frame = encodeFrame(payload, op);
-        for (Peer p : peers) if (p != from) p.write(frame);
+        for (Peer p : peers) if (p != from) p.send(frame);
     }
 
     private static byte[] encodeFrame(byte[] payload, int op) {
@@ -286,18 +367,44 @@ public class RelayServer {
         return frame;
     }
 
-    private static int mustRead(InputStream in) throws IOException {
-        int c = in.read();
-        if (c < 0) throw new IOException("eof");
-        return c;
+    // Reads stamp lastHeard, so "heard" means bytes actually arrived — a slow
+    // upload keeps its seat, a frozen tab does not. A SocketTimeoutException
+    // consumes nothing, so waiting it out leaves the frame stream intact.
+
+    /** First byte of a frame: the one place a timeout is the moment to reap a silent peer. */
+    private static int nextFrame(InputStream in, Peer me) throws IOException {
+        while (me.alive) {
+            try {
+                int c = in.read();
+                if (c >= 0) me.lastHeard = System.currentTimeMillis();
+                return c;
+            } catch (SocketTimeoutException e) { if (me.gone()) return -1; }
+        }
+        return -1;
     }
 
-    private static void readFully(InputStream in, byte[] buf) throws IOException {
+    private static int mustRead(InputStream in, Peer me) throws IOException {
+        while (me.alive) {
+            try {
+                int c = in.read();
+                if (c < 0) throw new IOException("eof");
+                me.lastHeard = System.currentTimeMillis();
+                return c;
+            } catch (SocketTimeoutException e) { if (me.gone()) throw new IOException("silent"); }
+        }
+        throw new IOException("closed");
+    }
+
+    private static void readFully(InputStream in, byte[] buf, Peer me) throws IOException {
         int off = 0;
         while (off < buf.length) {
-            int n = in.read(buf, off, buf.length - off);
-            if (n < 0) throw new IOException("eof");
-            off += n;
+            if (!me.alive) throw new IOException("closed");
+            try {
+                int n = in.read(buf, off, buf.length - off);
+                if (n < 0) throw new IOException("eof");
+                off += n;
+                me.lastHeard = System.currentTimeMillis();
+            } catch (SocketTimeoutException e) { if (me.gone()) throw new IOException("silent"); }
         }
     }
 }

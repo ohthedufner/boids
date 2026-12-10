@@ -803,18 +803,31 @@ if (roomMatch){
   (function(){
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') +
               location.host + '/ws/' + room;
-    var ws = null;
+    var ws = null, gen = 0;
     function openWS(){
-      ws = new WebSocket(url);
-      ws.onmessage = function(e){
+      var mine = ++gen;                                 // orphan any socket we gave up on
+      var s = ws = new WebSocket(url);
+      s.onmessage = function(e){
+        if (mine !== gen) return;
         try { dispatch(JSON.parse(e.data)); } catch (err) {}
       };
-      ws.onopen = function(){ send(describeMsg()); };   // announce to the room
-      ws.onclose = function(){ ws = null; setTimeout(openWS, 1500); };
-      ws.onerror = function(){};
+      s.onopen = function(){ if (mine === gen) send(describeMsg()); };   // announce to the room
+      s.onclose = function(){ if (mine === gen){ ws = null; setTimeout(openWS, 1500); } };
+      s.onerror = function(){};
     }
+    // A relay that has stopped draining is the relay's problem, never the
+    // flock's: past a megabyte unsent the socket is a corpse, so drop it and
+    // re-pair. The model has to be able to hang on a wall for months with
+    // nothing listening and nothing to say to.
     transports.push(function(m){
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
+      if (!ws || ws.readyState !== 1) return;
+      if (ws.bufferedAmount > 1048576){
+        var dead = ws; ws = null; gen++;
+        try { dead.close(); } catch (e){}
+        setTimeout(openWS, 1500);
+        return;
+      }
+      ws.send(JSON.stringify(m));
     });
     openWS();
   })();
@@ -908,6 +921,10 @@ function applySet(k, v){
 }
 
 function applyDo(cmd, m){
+  // The model's own truth decides, so a client that has been asleep — or the
+  // TV remote, which may be the only control a piece ever has — can never send
+  // the opposite of what the screen is showing.
+  if (cmd === 'toggle') cmd = running ? 'pause' : 'go';
   if (cmd === 'go'){
     if (viewFrame < frame)
       return send({t:'err', of:'do', msg:'scrubbed into the past — resume from end, or branch here'});

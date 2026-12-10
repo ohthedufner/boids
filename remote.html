@@ -184,6 +184,8 @@ var PROTO = 1;
 // transports: BroadcastChannel for a model in this browser, or a WebSocket
 // room (?room=CODE via relay.js) for a model on another machine
 var transports = [];
+var relink = null;    // the WS transport's "this socket is a corpse, start over"
+var lastHeard = 0;    // when the model last said anything at all
 if ('BroadcastChannel' in window){
   var chan = new BroadcastChannel('boids-lab');
   chan.onmessage = function(e){ dispatch(e.data); };
@@ -194,14 +196,23 @@ if (roomMatch){
   (function(){
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') +
               location.host + '/ws/' + roomMatch[1];
-    var ws = null;
+    var ws = null, gen = 0;
     function openWS(){
-      ws = new WebSocket(url);
-      ws.onmessage = function(e){ try { dispatch(JSON.parse(e.data)); } catch (err) {} };
-      ws.onopen = function(){ send({t:'hello'}); };
-      ws.onclose = function(){ ws = null; setTimeout(openWS, 1500); };
-      ws.onerror = function(){};
+      var mine = ++gen;                                 // orphan any socket we gave up on
+      var s = ws = new WebSocket(url);
+      s.onmessage = function(e){ if (mine !== gen) return; try { dispatch(JSON.parse(e.data)); } catch (err) {} };
+      s.onopen = function(){ if (mine === gen) send({t:'hello'}); };
+      s.onclose = function(){ if (mine === gen){ ws = null; setTimeout(openWS, 1500); } };
+      s.onerror = function(){};
     }
+    // A phone that slept, or spent a while in another app, wakes up holding a
+    // socket the browser still calls open with nothing travelling down it.
+    // relink() buries that one and pairs again from a fresh describe.
+    relink = function(){
+      var dead = ws; ws = null; gen++;
+      if (dead) try { dead.close(); } catch (e){}
+      openWS();
+    };
     transports.push(function(m){
       if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
     });
@@ -349,6 +360,7 @@ function connected(ver){
 
 function dispatch(m){
   if (!m || m.from !== 'model') return;
+  lastHeard = Date.now();
   if (m.t === 'describe') reflectAll(m);
   else if (m.t === 'state') reflect(m.key, m.value);
   else if (m.t === 'clock') reflectClock(m);
@@ -450,6 +462,24 @@ send({t:'hello'});
 connTimer = setInterval(function(){
   if (!isConnected) send({t:'hello'});
 }, 1000);
+
+// ---- is the model still there? --------------------------------------------
+// Telemetry lands four times a second, so a gap means the link is dead even
+// though the browser still calls the socket open — exactly what a phone wakes
+// up holding after a sleep or a spell in another app. Armed only once the
+// model has actually been heard, so a remote opened before the model is up
+// just goes on saying hello.
+function checkLink(){
+  if (!relink || !lastHeard || Date.now() - lastHeard < 4000) return;
+  lastHeard = 0;
+  isConnected = false;
+  $('conn').classList.remove('ok');
+  $('connText').textContent = 'reconnecting…';
+  relink();
+}
+setInterval(checkLink, 1000);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) checkLink(); });
+window.addEventListener('pageshow', checkLink);
 })();
 </script>
 </body>

@@ -381,7 +381,9 @@ function presetRow(presets){
       }};
   })};
 }
-function togglePause(){ send({t:'do', cmd: running ? 'pause' : 'go'}); }
+// Stateless on purpose: the model decides. The TV remote is the one control
+// that is always in the room, so it must never disagree with the screen.
+function togglePause(){ send({t:'do', cmd:'toggle'}); }
 function scatter(){
   var p = {seed: 1 + Math.floor(Math.random() * 2147483646), run: running};
   send({t:'setup', profile:p});

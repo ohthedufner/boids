@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
-const { runSuite, assert, sleep, makeGet } = require('./ws-suite.js');
+const { runSuite, assert, sleep, makeGet, REAP } = require('./ws-suite.js');
 
 const ROOT = path.join(__dirname, '..');
 const TV = path.join(ROOT, 'tv_app');
@@ -52,8 +52,9 @@ function findJdk() {
     (compile.status === 0 ? '' : '\n' + compile.stderr));
 
   // ---- run it, serving the same merged view of files the apps' assets hold ----
-  const relay = spawn(jdk.java, ['-cp', OUT, 'DesktopRelayMain', String(PORT),
-    ROOT, path.join(TV, 'web')]);
+  const relay = spawn(jdk.java, [
+    '-Dboids.relay.pingMs=' + REAP.pingMs, '-Dboids.relay.silentMs=' + REAP.silentMs,
+    '-cp', OUT, 'DesktopRelayMain', String(PORT), ROOT, path.join(TV, 'web')]);
   let up = false;
   relay.stdout.on('data', d => { if (/listening/.test(String(d))) up = true; });
   relay.on('exit', () => { if (!up) { console.log('FAIL: java relay exited early'); process.exit(1); } });
