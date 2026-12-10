@@ -1,7 +1,7 @@
 # Boids on Google TV
 
 Two native TV apps built from the pages in this repo. Each one is a fullscreen
-WebView showing `model.html`, plus an embedded copy of the relay (a Java port
+WebView showing `lab/model.html`, plus an embedded copy of the relay (a Java port
 of `relay.js`) that serves the control pages to every phone on your network —
 no PC, no Node, nothing else running.
 

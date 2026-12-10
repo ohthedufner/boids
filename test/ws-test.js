@@ -27,7 +27,7 @@ const PORT = 8077;
   const kill = () => { try { relay.kill(); } catch (e) {} };
   process.on('exit', kill);
 
-  await runSuite(PORT);
+  await runSuite(PORT, '/lab/');
 
   kill();
   console.log('\nALL PASS');

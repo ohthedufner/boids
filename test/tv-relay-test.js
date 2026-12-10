@@ -54,7 +54,7 @@ function findJdk() {
   // ---- run it, serving the same merged view of files the apps' assets hold ----
   const relay = spawn(jdk.java, [
     '-Dboids.relay.pingMs=' + REAP.pingMs, '-Dboids.relay.silentMs=' + REAP.silentMs,
-    '-cp', OUT, 'DesktopRelayMain', String(PORT), ROOT, path.join(TV, 'web')]);
+    '-cp', OUT, 'DesktopRelayMain', String(PORT), path.join(ROOT, 'lab'), path.join(TV, 'web')]);
   let up = false;
   relay.stdout.on('data', d => { if (/listening/.test(String(d))) up = true; });
   relay.on('exit', () => { if (!up) { console.log('FAIL: java relay exited early'); process.exit(1); } });

@@ -60,7 +60,7 @@ android {
 // carries only the original toy's controls.
 def repoRoot = rootProject.projectDir.parentFile
 tasks.register("copyWebAssets", Copy) {
-    from(repoRoot) { include "model.html" }
+    from(new File(repoRoot, "lab")) { include "model.html" }
     from(new File(rootProject.projectDir, "web")) { include "tv.html", "remote-lite.html" }
     into layout.buildDirectory.dir("webAssets")
 }

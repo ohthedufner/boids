@@ -392,7 +392,7 @@ the spatial one.
 The saturation point used to be 9 — a number chosen because it looked right.
 This doc originally suggested changing it to **7**, because Ballerini 2008 found
 real starlings track six to seven neighbours — and the change has since been
-made (`CROWD = 7` in `index.html`, citation in the comment above it, legend
+made (`CROWD = 7` in `lab/toy.html`, citation in the comment above it, legend
 strip in the panel). A fully hot bird now means *"this bird is seeing as many
 neighbours as a real starling attends to"* — the colour scale stopped being
 decorative and became a cited measurement. It was one character.

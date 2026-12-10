@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>boids lab</title>
+<meta name="description" content="The boids instrument: rewind and branch the flock, measure the butterfly effect, and drive a TV from a tablet.">
+<meta name="theme-color" content="#12100E">
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+:root{ --bg:#12100E; --line:rgba(255,255,255,.13); --fg:#EDE6DA; --dim:#9C9184; --accent:#E08A4C; }
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);
+  font:17px/1.6 "Segoe UI",Roboto,ui-sans-serif,system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:48px 20px 64px}
+h1{font-weight:300;font-size:44px;letter-spacing:.06em;margin:0 0 4px}
+h1 span{color:var(--accent);font-size:20px;letter-spacing:.3em;margin-left:10px}
+p.lede{color:var(--dim);margin:0 0 32px}
+a{color:var(--accent)}
+.door{display:block;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 12px;
+  text-decoration:none;color:var(--fg);transition:border-color .15s}
+.door:hover,.door:focus-visible{border-color:var(--accent)}
+.door b{display:block;font-weight:600;color:var(--accent)}
+.door span{color:var(--dim);font-size:15px}
+footer{margin-top:40px;color:var(--dim);font-size:14px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>boids<span>lab</span></h1>
+<p class="lede">The instrument behind the <a href="../">friendly flock</a>. Same three rules,
+with a clock you can rewind, branch and measure. Open the model on one screen
+and a control page on another; in the same browser they find each other on
+their own.</p>
+
+<a class="door" href="model.html?autorun"><b>The model</b>
+<span>The flock and nothing else, for the TV or the big screen. Leave off <code>?autorun</code> and it waits for a controller.</span></a>
+<a class="door" href="tablet.html"><b>The tablet instrument</b>
+<span>Sliders with numeric entry, the clock, capture and scrub, setup, lessons and ensembles.</span></a>
+<a class="door" href="remote.html"><b>The pocket remote</b>
+<span>Presets, sliders and the clock, sized for a phone.</span></a>
+<a class="door" href="toy.html"><b>The original toy</b>
+<span>Release one: the whole thing in a single page, kept frozen and simple for tinkering.</span></a>
+
+<p>To fly the TV from a phone across your network, run <code>node relay.js</code>
+from <a href="https://github.com/ohthedufner/boids">the repository</a> and open
+the addresses it prints. The guide to holding the tablet is
+<a href="https://github.com/ohthedufner/boids/blob/main/docs/driving-the-instrument.md">driving the instrument</a>.</p>
+
+<footer>boids lab · after Craig Reynolds, 1986 · MIT License</footer>
+</main>
+</body>
+</html>

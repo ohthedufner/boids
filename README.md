@@ -1,65 +1,80 @@
-# Boids Lab
+# boids
 
-**A flock of birds for every screen in the house — and a laboratory for every
-question you ask it.**
+**Three simple rules per bird. Nobody programs the flock.**
 
-Craig Reynolds' three rules — separation, alignment, cohesion — running as
-single-file web pages with zero dependencies, no build step, and no accounts.
-Fly it on your TV. Steer it from your tablet. Rewind it, branch it, and measure
-the butterfly effect from the couch.
+<p align="center">
+  <a href="https://dufner.dev/boids/"><img src="docs/media/flock.gif" alt="Hundreds of boids flocking across a dark screen, coloured by how crowded each bird feels" width="600"></a>
+</p>
 
-![Five hundred boids, coloured by how crowded each bird feels](docs/media/toy.png)
+<p align="center">
+  <b><a href="https://dufner.dev/boids/">🐦 Fly it now at dufner.dev/boids</a></b><br>
+  <sub>Nothing to install, no account, works on phones. Add it to your home screen and it flies offline too.</sub>
+</p>
 
-**Fly it right now — nothing to install:**
+Each bird looks only at its nearest neighbours and follows three rules:
+**separation** (don't crowd), **alignment** (head where they're heading) and
+**cohesion** (stay with the group). Drag the sliders and watch a swarm become a
+school, a murmuration, a crystal. Colour shows how crowded each bird feels,
+from lonely blue to packed orange.
 
-- 🐦 **[The toy](https://ohthedufner.github.io/boids-lab/)** — sliders, presets,
-  and 500 birds in one page.
-- 🖼️ **[Ambient display](https://ohthedufner.github.io/boids-lab/model.html?autorun)** —
-  just the flock, no controls. Full-screen it and let it run.
-- 🎛️ **The full instrument** — open
-  [model.html](https://ohthedufner.github.io/boids-lab/model.html) in one tab and
-  [tablet.html](https://ohthedufner.github.io/boids-lab/tablet.html) in another.
-  They find each other automatically (same browser, no server): the first tab is
-  the display, the second is the control room.
+## A tribute, not an invention
 
-## One flock, every screen
+The name is lowercase on purpose. **boids** is
+[Craig Reynolds'](https://www.red3d.com/cwr/) word and his idea: in 1986 he
+showed that believable flocking needs no leader and no plan, just a few local
+rules per bird, and published it as
+["Flocks, Herds, and Schools: A Distributed Behavioral Model"](https://www.red3d.com/cwr/papers/1987/boids.html)
+(SIGGRAPH '87). Nearly every flock you have seen in a film or a game since
+descends from that paper. This project is one more love letter to it.
 
-The pages are honest about what they're for, so pick per device:
+It also stands on the shoulders of Ichiro Aoki's fish schools (1982), Vicsek's
+self-propelled particles (1995), Couzin's zones and order parameters (2002) and
+the STARFLAG starling studies (2008). The
+[history and provenance](docs/boids-history-and-provenance.md) doc traces every
+control to its source, and says plainly which ones are ours.
+
+## Install it
+
+boids is a Progressive Web App. Open [dufner.dev/boids](https://dufner.dev/boids/)
+and choose **Install** (Chrome, Edge) or **Share → Add to Home Screen**
+(Safari). It launches full screen and keeps working with no connection.
+
+Also flying at [ohthedufner.github.io/boids](https://ohthedufner.github.io/boids/).
+
+## The lab
+
+Behind the friendly face is a full scientific instrument at
+[`/lab`](https://dufner.dev/boids/lab/): a flock you can pause, rewind,
+branch and measure, driven from a separate control page.
 
 | Screen | Page | What it becomes |
 |---|---|---|
-| 📺 TV / big display | `model.html` | The flock and nothing else — no control panel, boots paused, waits for a client (`?autorun` for ambient mode) |
-| 📺 Google TV (native) | `tv_app/` | Two installable TV apps: the flock plus an embedded relay, phones pair by QR — no PC needed. See [`tv_app/README.md`](tv_app/README.md) |
-| 🎛️ Tablet | `tablet.html` | The full instrument: sliders with numeric entry, clock, capture, setup, lessons, ensembles |
-| 📱 Phone | `remote.html` | A pocket remote: presets, sliders, clock |
-| 💻 Anything | `index.html` | The self-contained toy — the whole lab in one file |
+| 📺 TV / big display | `lab/model.html` | The flock and nothing else; boots paused and waits for a controller (`?autorun` for ambient mode) |
+| 🎛️ Tablet | `lab/tablet.html` | The full instrument: sliders with numeric entry, clock, capture, setup, lessons, ensembles |
+| 📱 Phone | `lab/remote.html` | A pocket remote: presets, sliders, clock |
+| 💻 Anything | `lab/toy.html` | Release one, the whole thing in one file |
 | 👀 Anyone else's phone | any client + `?observe` | Read-only: follow the driver's moves live |
 
-## The living-room setup
-
-One command on any computer with [Node.js](https://nodejs.org) — a Windows
-desktop works great, and there's nothing to `npm install`:
+Open the model in one tab and the tablet in another and they find each other
+(same browser, no server). To cross devices, run the relay on any computer
+with [Node.js](https://nodejs.org) (nothing to `npm install`):
 
     node relay.js
 
-That serves the site to every browser on your network and prints the URLs to
-open. Put `model.html?room` on the TV's browser; whenever the flock is paused,
-a **QR code** sits in the corner — scan it with a tablet or phone and you're
-holding the controls. That's the whole pairing story.
+It serves everything to your network and prints the addresses. Put
+`lab/model.html?room` on the TV; while the flock is paused a **QR code** sits
+in the corner, and scanning it with a phone or tablet hands you the controls.
 
 ![The model paused mid-flight, QR pairing code in the corner](docs/media/pairing.png)
 
-No relay handy? Any static server works for a single machine
-(`python -m http.server 8013`), and double-clicking `index.html` works for the
-toy. The hosted site above covers the zero-install case — it just can't cross
-devices, because GitHub Pages won't run the WebSocket relay.
+### On Google TV
 
-Got a Google TV? `tv_app/` builds two **native TV apps** that carry the relay
-inside them — the TV serves the remote to your phone all by itself, and the
-TV's own remote drives a pop-up panel. See
-[`tv_app/README.md`](tv_app/README.md).
+`tv_app/` builds two native Google TV apps that carry the relay inside them,
+so the TV serves the remote to your phone by itself and the TV remote drives a
+pop-up panel. Tested on Google TV Streamer, Chromecast with Google TV 4K and a
+Hisense Google TV. See [`tv_app/README.md`](tv_app/README.md).
 
-## Things to try tonight
+### Things to try in the lab
 
 - **Ride the presets.** Flock, Swarm, School, Gnats, Crystal — each is a
   different personality from the same three rules.
@@ -79,12 +94,12 @@ TV's own remote drives a pop-up panel. See
 <td width="38%"><img src="docs/media/phone.png" alt="The phone remote: presets, live sliders, clock"></td>
 </tr>
 <tr>
-<td align="center"><code>tablet.html</code> — the control room</td>
-<td align="center"><code>remote.html</code> — the pocket remote</td>
+<td align="center"><code>lab/tablet.html</code> — the control room</td>
+<td align="center"><code>lab/remote.html</code> — the pocket remote</td>
 </tr>
 </table>
 
-## For the classroom and the curious
+### For the classroom and the curious
 
 Underneath the fun is a deliberately serious design: the model has **no control
 panel at all** and is driven entirely through a small published API
@@ -116,9 +131,9 @@ Clients build their interfaces from the model's published `spec`, so the
 protocol is also an invitation: anything that can open a WebSocket can drive
 the flock. The tests drive it with no browser at all.
 
-## The toy
+### The original toy
 
-`index.html` is where it started: one file, one flock, seven sliders, five
+`lab/toy.html` is where it started: one file, one flock, seven sliders, five
 presets, a spatial-hash toggle with a live cost counter, and a permalink that
 encodes the whole state. It's kept as a conscious fork of the model — frozen,
 simple, and ideal for tinkering.
@@ -134,6 +149,13 @@ Colours live in one clearly-marked block near the top of its script
   which is a citation, not a taste: real starlings attend to their 6–7 nearest
   neighbours (Ballerini et al., PNAS 2008 — the STARFLAG project). A fully hot
   bird is seeing a real starling's neighbourhood.
+
+## Running it locally
+
+Everything is plain HTML with zero dependencies and no build step. Double-click
+`index.html`, or serve the folder (`node relay.js`, or
+`python -m http.server`) to get the service worker and the lab's cross-device
+pairing.
 
 ## Tests
 
@@ -161,5 +183,5 @@ authors.
 
 ---
 
-MIT licensed. Screenshots in `docs/media/` are the real pages, captured from a
-running session.
+MIT licensed. boids the idea belongs to Craig Reynolds; this code is Eric
+Johnson's, made with gratitude.

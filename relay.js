@@ -35,6 +35,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.md': 'text/plain; charset=utf-8',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
   '.svg': 'image/svg+xml'
 };
@@ -45,6 +46,7 @@ const server = http.createServer((req, res) => {
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); }
   catch (e) { res.writeHead(400); return res.end(); }
   if (p === '/') p = '/index.html';
+  else if (p.endsWith('/')) p += 'index.html';
   const file = path.join(ROOT, p);
   if (!file.startsWith(ROOT + path.sep) && file !== ROOT) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
@@ -170,10 +172,10 @@ server.listen(PORT, () => {
   const ips = [];
   for (const list of Object.values(os.networkInterfaces()))
     for (const i of list) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
-  console.log('boids-lab relay listening on port ' + PORT);
+  console.log('boids relay listening on port ' + PORT);
   const host = ips[0] || 'localhost';
-  console.log('  big screen : http://' + host + ':' + PORT + '/model.html?room=class');
-  console.log('  tablet     : http://' + host + ':' + PORT + '/tablet.html?room=class');
-  console.log('  phone      : http://' + host + ':' + PORT + '/remote.html?room=class');
+  console.log('  big screen : http://' + host + ':' + PORT + '/lab/model.html?room=class');
+  console.log('  tablet     : http://' + host + ':' + PORT + '/lab/tablet.html?room=class');
+  console.log('  phone      : http://' + host + ':' + PORT + '/lab/remote.html?room=class');
   if (ips.length > 1) console.log('  (other addresses: ' + ips.slice(1).join(', ') + ')');
 });

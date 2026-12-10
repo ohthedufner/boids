@@ -60,7 +60,7 @@ android {
 // the pocket remote, and the TV wrapper with its D-pad panel.
 def repoRoot = rootProject.projectDir.parentFile
 tasks.register("copyWebAssets", Copy) {
-    from(repoRoot) { include "model.html", "tablet.html", "remote.html" }
+    from(new File(repoRoot, "lab")) { include "model.html", "tablet.html", "remote.html" }
     from(new File(rootProject.projectDir, "web")) { include "tv.html" }
     into layout.buildDirectory.dir("webAssets")
 }

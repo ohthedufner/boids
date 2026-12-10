@@ -1,6 +1,6 @@
 # The instrument protocol — v1
 
-The contract between the boids model (`model.html`) and any interface that
+The contract between the boids model (`lab/model.html`) and any interface that
 drives it (`remote.html` is the first). Per an architecture decision inherited
 from a companion project: **the model publishes an API and owns all state;
 every interface is a client and owns none.** What gets frozen is this

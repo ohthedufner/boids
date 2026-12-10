@@ -50,19 +50,20 @@ function makeGet(PORT) {
 
 // Everything from "the relay is up" to "rooms are isolated". `label` names the
 // relay under test in the room-isolation line.
-async function runSuite(PORT) {
+async function runSuite(PORT, base) {
+  base = base || '/';   // where the lab pages live on this relay
   const get = makeGet(PORT);
 
   // ---- static serving ----
-  let r = await get('/model.html');
+  let r = await get(base + 'model.html');
   assert(r.code === 200 && /Boids Model/.test(r.body), 'relay serves model.html');
-  r = await get('/tablet.html');
+  r = await get(base + 'tablet.html');
   assert(r.code === 200 && /Boids Instrument/.test(r.body), 'relay serves tablet.html');
   r = await get('/no-such-file.html');
   assert(r.code === 404, 'missing file is 404');
 
   // ---- boot the model with the WS transport (?room=t1) ----
-  const html = fs.readFileSync(path.join(ROOT, 'model.html'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'lab', 'model.html'), 'utf8');
   const src = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const noop = () => {};
   const ctxStub = new Proxy({}, { get: () => noop, set: () => true });
@@ -75,7 +76,7 @@ async function runSuite(PORT) {
   globalThis.window = { addEventListener: noop, devicePixelRatio: 1, BroadcastChannel };
   globalThis.location = { search: '?room=t1', host: '127.0.0.1:' + PORT,
                           protocol: 'http:', origin: 'http://127.0.0.1:' + PORT,
-                          pathname: '/model.html' };
+                          pathname: base + 'model.html' };
   globalThis.requestAnimationFrame = fn => setTimeout(() => fn(performance.now()), 5);
   new Function(src)();   // boot
 

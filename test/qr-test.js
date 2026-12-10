@@ -12,7 +12,7 @@ catch (e) {
   process.exit(0);
 }
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'model.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'lab', 'model.html'), 'utf8');
 const src = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 const noop = () => {};

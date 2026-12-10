@@ -5,7 +5,7 @@ conversation on 2026-09-01 about what this toy would have to become to be useful
 in a room where people are trying to *learn* something from it, and it is written
 down because the reasoning was more valuable than the conclusions.
 
-Every claim about the current code is checked against `index.html` and cited by
+Every claim about the current code is checked against `lab/toy.html` (the original toy) and cited by
 line. Where something is speculation, it says so.
 
 ---
